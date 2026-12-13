@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#000000">
+  <title>Stopwatch</title>
+  <style>
+    :root { color-scheme: dark; --green:#30d158; --red:#ff453a; }
+    * { box-sizing: border-box; }
+    html, body { margin:0; min-height:100%; background:#000; color:#fff; font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display","Helvetica Neue",Arial,sans-serif; }
+    body { min-height:100svh; overflow-x:hidden; }
+    .app {
+      min-height:100svh; width:100%; max-width:900px; margin:0 auto;
+      padding: clamp(22px, 5vh, 52px) clamp(22px, 4vw, 44px) max(22px, env(safe-area-inset-bottom));
+      display:flex; flex-direction:column;
+    }
+    .time {
+      margin-top: clamp(48px, 13vh, 145px);
+      width:100%; text-align:center; white-space:nowrap;
+      font-size:clamp(66px, 17.2vw, 150px); font-weight:200; letter-spacing:-.065em;
+      line-height:1; font-variant-numeric:tabular-nums;
+    }
+    .controls {
+      margin-top:auto; padding-top:clamp(95px, 34vh, 350px);
+      display:grid; grid-template-columns:1fr auto 1fr; align-items:center;
+      column-gap:12px; padding-bottom:clamp(30px, 4vh, 48px);
+    }
+    .round {
+      width:clamp(118px, 24vw, 210px); aspect-ratio:1; border-radius:50%;
+      border:0; justify-self:center; font:400 clamp(22px, 5vw, 34px)/1 -apple-system,BlinkMacSystemFont,sans-serif;
+      display:grid; place-items:center; cursor:pointer; -webkit-tap-highlight-color:transparent;
+    }
+    .round:active { filter:brightness(1.25); }
+    #lap { color:#8e8e93; background:#1c1c1e; }
+    #start { color:var(--green); background:#092b15; }
+    #start.running { color:var(--red); background:#2d0c0a; }
+    .dots { display:flex; gap:28px; align-items:center; justify-content:center; }
+    .dot { width:13px; height:13px; border-radius:50%; background:#8e8e93; }
+    .dot.active { background:#fff; }
+    .rule { height:1px; background:#242424; width:100%; flex:none; }
+    .bottom { margin-top:auto; padding-top:22px; display:flex; flex-direction:column; align-items:center; gap:14px; }
+    .add {
+      color:var(--green); background:#102a18; border:1px solid #1d5930; border-radius:999px;
+      padding:15px 30px; min-width:180px; font-size:19px; font-weight:500; cursor:pointer;
+    }
+    .add:disabled { color:#686868; background:#171717; border-color:#292929; cursor:not-allowed; }
+    .laps { width:100%; max-height:22vh; overflow:auto; font-variant-numeric:tabular-nums; }
+    .lap-row { display:flex; justify-content:space-between; padding:10px 4px; border-bottom:1px solid #242424; color:#ddd; font-size:16px; }
+    .lap-row small { color:#8e8e93; }
+    dialog { width:min(90vw,390px); border:1px solid #333; border-radius:22px; background:#1c1c1e; color:white; padding:24px; }
+    dialog::backdrop { background:rgba(0,0,0,.7); }
+    dialog h2 { margin:0 0 8px; font-size:22px; font-weight:600; }
+    dialog p { margin:0 0 20px; color:#aaa; font-size:14px; }
+    .fields { display:grid; grid-template-columns:repeat(3,1fr); gap:10px; }
+    .fields label { color:#aaa; font-size:12px; text-align:center; }
+    .fields input { width:100%; margin-top:7px; padding:12px 5px; text-align:center; color:#fff; background:#2c2c2e; border:1px solid #444; border-radius:10px; font-size:20px; }
+    .dialog-actions { display:flex; gap:10px; margin-top:22px; }
+    .dialog-actions button { flex:1; padding:12px; border:0; border-radius:12px; font-size:16px; background:#333; color:#fff; }
+    .dialog-actions .confirm { background:var(--green); color:#000; font-weight:600; }
+    @media (max-height:650px) {
+      .time { margin-top:8vh; }
+      .controls { padding-top:16vh; padding-bottom:18px; }
+      .round { width:min(22vw,150px); }
+      .bottom { padding-top:14px; }
+    }
+  </style>
+</head>
+<body>
+  <main class="app">
+    <div class="time" id="display" aria-live="off">00:00.00</div>
+
+    <section class="controls" aria-label="Stopwatch controls">
+      <button class="round" id="lap" type="button" disabled>Lap</button>
+      <div class="dots" aria-hidden="true"><span class="dot active" id="dot1"></span><span class="dot" id="dot2"></span></div>
+      <button class="round" id="start" type="button">Start</button>
+    </section>
+
+    <div class="rule"></div>
+    <section class="bottom">
+      <div class="laps" id="laps" aria-live="polite"></div>
+      <button class="add" id="addTime" type="button" disabled>Add Time</button>
+    </section>
+  </main>
+
+  <dialog id="addDialog">
+    <h2>Add elapsed time</h2>
+    <p>Enter the time to add to the stopwatch.</p>
+    <div class="fields">
+      <label>Hours<input id="hours" type="number" min="0" max="9999" value="0" inputmode="numeric"></label>
+      <label>Minutes<input id="minutes" type="number" min="0" max="59" value="0" inputmode="numeric"></label>
+      <label>Seconds<input id="seconds" type="number" min="0" max="59" value="0" inputmode="numeric"></label>
+    </div>
+    <div class="dialog-actions">
+      <button type="button" id="cancel">Cancel</button>
+      <button type="button" class="confirm" id="confirm">Add</button>
+    </div>
+  </dialog>
+
+  <script>
+    const display = document.getElementById('display');
+    const startButton = document.getElementById('start');
+    const lapButton = document.getElementById('lap');
+    const addButton = document.getElementById('addTime');
+    const lapsBox = document.getElementById('laps');
+    const dialog = document.getElementById('addDialog');
+
+    let elapsedBeforeRun = 0;
+    let startedAt = 0;
+    let running = false;
+    let frame = null;
+    let lapCount = 0;
+
+    function elapsed() {
+      return elapsedBeforeRun + (running ? performance.now() - startedAt : 0);
+    }
+    function format(ms) {
+      const total = Math.max(0, Math.floor(ms / 10));
+      const centis = total % 100;
+      const totalSeconds = Math.floor(total / 100);
+      const seconds = totalSeconds % 60;
+      const minutes = Math.floor(totalSeconds / 60) % 60;
+      const hours = Math.floor(totalSeconds / 3600);
+      return `${String(hours).padStart(2,'0')}:${String(minutes).padStart(2,'0')}:${String(seconds).padStart(2,'0')}.${String(centis).padStart(2,'0')}`;
+    }
+    function paint() {
+      display.textContent = format(elapsed());
+      if (running) frame = requestAnimationFrame(paint);
+    }
+    function setRunning(value) {
+      running = value;
+      if (running) {
+        startedAt = performance.now();
+        startButton.textContent = 'Pause';
+        startButton.classList.add('running');
+        lapButton.disabled = false;
+        lapButton.textContent = 'Lap';
+        addButton.disabled = true;
+        document.getElementById('dot1').classList.add('active');
+        document.getElementById('dot2').classList.remove('active');
+        paint();
+      } else {
+        elapsedBeforeRun = elapsed();
+        cancelAnimationFrame(frame);
+        startButton.textContent = 'Start';
+        startButton.classList.remove('running');
+        lapButton.disabled = false;
+        lapButton.textContent = elapsedBeforeRun > 0 ? 'Reset' : 'Lap';
+        addButton.disabled = false;
+        document.getElementById('dot1').classList.remove('active');
+        document.getElementById('dot2').classList.add('active');
+        display.textContent = format(elapsedBeforeRun);
+      }
+    }
+    startButton.addEventListener('click', () => setRunning(!running));
+    lapButton.addEventListener('click', () => {
+      if (running) {
+        lapCount++;
+        const row = document.createElement('div');
+        row.className = 'lap-row';
+        const value = format(elapsed());
+        row.innerHTML = `<span>Lap ${lapCount}</span><span>${value}</span>`;
+        lapsBox.prepend(row);
+      } else {
+        elapsedBeforeRun = 0;
+        lapCount = 0;
+        lapsBox.replaceChildren();
+        display.textContent = '00:00.00';
+        lapButton.disabled = true;
+        lapButton.textContent = 'Lap';
+        addButton.disabled = true;
+        document.getElementById('dot1').classList.add('active');
+        document.getElementById('dot2').classList.remove('active');
+      }
+    });
+    addButton.addEventListener('click', () => {
+      if (!running) {
+        document.getElementById('hours').value = 0;
+        document.getElementById('minutes').value = 0;
+        document.getElementById('seconds').value = 0;
+        dialog.showModal();
+      }
+    });
+    document.getElementById('cancel').addEventListener('click', () => dialog.close());
+    document.getElementById('confirm').addEventListener('click', () => {
+      const h = Math.max(0, Number(document.getElementById('hours').value) || 0);
+      const m = Math.max(0, Number(document.getElementById('minutes').value) || 0);
+      const s = Math.max(0, Number(document.getElementById('seconds').value) || 0);
+      elapsedBeforeRun += (h * 3600 + m * 60 + s) * 1000;
+      display.textContent = format(elapsedBeforeRun);
+      dialog.close();
+    });
+  </script>
+</body>
+</html>
